@@ -1,0 +1,56 @@
+{
+  "groq": {
+    "relay": "groq",
+    "ok": true,
+    "model": "openai/gpt-oss-120b",
+    "content": "Day/night cycle \u2013 8/10: functional clock, lighting shifts, and night danger are evident.  \nHealth & hunger HUD \u2013 7/10: numbers displayed, but mechanics aren\u2019t demonstrated beyond the bar.  \nInventory \u2013 6"
+  },
+  "xkiro": {
+    "relay": "xkiro",
+    "ok": true,
+    "model": "cohere/command-r-08-2024",
+    "content": "Element 1: Day-night cycle (6/10). The cycle is functional but lacks visual depth and variety, with a simple day-night toggle.\n\nElement 2: Health-hunger readouts (7/10). Basic but effective, with clear HUD indicators, though hunger could be more engaging.\n\nElement 3: Inventory (8/10). Well-implemented, with a visible grid and animations, but could offer more variety and depth.\n\nElement 4: Gathering (7/10). Functional and animated, but the action and animation could be more engaging and unique.\n\nElement 5: Building (8/10). A nice addition, with persistent structures, but the build menu could be more intuitive.\n\nElement 6: Threat (6/10). Wisps are a good concept, but their AI and visual design need refinement to make them truly threatening.\n\nOverall Score: 7/10. \n\nWeakness: The game's biggest flaw is its lack of visual polish and depth, which could be improved with more detailed art assets and animations. \n\nThis entry surpasses a generic baseline, but only just, and could benefit from a more immersive and visually appealing world."
+  },
+  "zai": {
+    "relay": "zai",
+    "ok": true,
+    "model": "glm-4.5-flash",
+    "content": "**Scores:**  \n1. Day/night cycle: 9 (Real clock, clear danger shift).  \n2. Health/hunger: 8 (Visible HUD, but hunger decay unemphasized).  \n3. Inventory: "
+  },
+  "bluesminds": {
+    "relay": "bluesminds",
+    "ok": false,
+    "error": "HTTP 410: model meta/llama-3.2-11b-vision-instruct reached end of life 2026-11-05"
+  },
+  "requesty": {
+    "relay": "requesty",
+    "ok": false,
+    "error": "HTTP 402: organization balance too low"
+  },
+  "coarena": {
+    "relay": "coarena",
+    "ok": true,
+    "model": "deepseek-v4-1-flash-1017",
+    "content": "1. **Day/night cycle: 8/10** \u2014 Day, dusk, and dangerous night are shown, and wisps spawn at night; the full three-night cycle isn\u2019t verified.\n2. **Health and hunger: 8/10** \u2014 Both are visible, and berry eating and low-health threat gameplay are verified.\n3. **Inventory: 6/10** \u2014 Four usable hotbar slots are shown, but there\u2019s no visible grid as required.\n4. **Gathering: 9/10** \u2014 Axe swing, \u201c+2 Wood,\u201d and the inventory result are all shown and playtested.\n5. **Building: 8/10** \u2014 Campfire and spikes appear placed, and campfire costs are confirmed deducted.\n6. **Threat: 9/10** \u2014 Wisps spawn naturally; the charger\u2019s wind-up and dangerous proximity are clearly shown.\n\n**Overall: 7/10.**\n\n**Biggest weakness:** The defining three-night rescue arc and its win/lose screens are claimed but not demonstrated; playtests only reached Day 2.\n\n**Baseline:** Yes\u2014visible, distinct night threats and a buildable light-based refuge make this stronger than a generic \u201cgather wood, survive the night\u201d entry."
+  },
+  "100milionseek": {
+    "relay": "100milionseek",
+    "ok": false,
+    "error": "TimeoutError on long prompt (short OK works)"
+  },
+  "nvidia": {
+    "relay": "nvidia",
+    "ok": false,
+    "error": "status 200 but content null on long prompt (short OK works)"
+  },
+  "xingchi": {
+    "relay": "xingchi",
+    "ok": false,
+    "error": "HTTP 400: chat_completions_disabled, use /v1/responses"
+  },
+  "cloudflare": {
+    "relay": "cloudflare",
+    "ok": false,
+    "error": "no chat CLI helper in the connector; not probed"
+  }
+}

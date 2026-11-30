@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<!--
+  LANTERN TIDE — feature checklist (also in README.md):
+  1. Day/night cycle — 90 s cycle (06:00-18:00 day, 18:00-06:00 night); the
+     clock in the top bar visibly changes light; night is dangerous, not just
+     darker (world.js darkness(), render.js drawLight).
+  2. Health + hunger — HUD bars top-left; hunger drains 0.9/s by day and
+     1.9/s at night; berries restore 30 hunger (Q); starving drains 3 HP/s
+     (entities.js updatePlayer).
+  3. Inventory — 6-slot hotbar (wood, stone, berry, fiber, torch, ember);
+     items are picked up by gathering and usable: berries are eaten, a torch
+     widens the lantern light, an ember burns as a flare (F) that repels
+     wisps for 6 seconds — spend it for safety or keep it for +10 score
+     (ui.js buildHotbar, entities.js tryFlare).
+  4. Gathered — E swings the axe at trees/rocks/bushes/grass; +2 yield per
+     hit, 3 hits deplete a node, nodes regrow at dawn
+     (entities.js tryGather / resolveSwing).
+  5. Built — campfire (5 wood + 2 stone), spike cluster (3 wood + 1 stone),
+     torch (1 wood + 1 fiber); placed from the build menu (B) from gathered
+     materials, persists in the world; campfire light repels wisps
+     (entities.js tryBuild / finishBuild).
+  6. Threat — gloam wisps spawn at night: lurkers orbit and dart, chargers
+     wind up (red ring) then lunge; contact damage 12; they burn in
+     campfire light and at dawn (entities.js spawnWisp / updateWisps).
+  Win/lose — survive 3 nights; dawn of Day 4 is the rescue (win overlay);
+  HP 0 or starvation is game over (over overlay). Start menu, pause (P),
+  mute (M). Keyboard + mouse, desktop browser, static files, no network.
+  Honest limits — desktop keyboard + mouse first (touch is tap-to-attack
+  only); no save/continue; one island layout per seed; music and SFX are
+  synthesized WebAudio, not recorded audio.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lantern Tide — Survive Three Nights</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div id="game-wrap">
+  <canvas id="game"></canvas>
+  <canvas id="light"></canvas>
+  <div id="hurt-flash"></div>
+
+  <div id="hud">
+    <div class="topbar">
+      <div class="top-left">
+        <span id="clock">Day 1  06:00</span>
+        <span id="phase-chip" class="phase-chip phase-day">DAY</span>
+      </div>
+      <div id="objective" class="objective">Gather wood and stone. Build a campfire before dusk.</div>
+      <div class="top-right">
+        <span id="score">Score 0</span>
+        <button id="mute-btn" class="hud-btn" type="button">Sound: On</button>
+        <button id="pause-btn" class="hud-btn" type="button">Pause</button>
+      </div>
+    </div>
+
+    <div class="vitals">
+      <div class="bar-row"><span class="bar-label">HP</span><div class="bar"><div id="hp-fill" class="bar-fill hp"></div></div><span id="hp-text" class="bar-text">100 HP</span></div>
+      <div class="bar-row"><span class="bar-label">Food</span><div class="bar"><div id="hunger-fill" class="bar-fill hunger"></div></div><span id="hunger-text" class="bar-text">100 Hunger</span></div>
+    </div>
+
+    <div id="threat-badge" class="threat-badge" style="display:none">WISP NEAR</div>
+
+    <div id="minimap-wrap">
+      <canvas id="minimap" width="264" height="176"></canvas>
+      <div class="minimap-label">Island map</div>
+    </div>
+
+    <div id="build-menu" class="build-menu"></div>
+    <div id="hotbar" class="hotbar"></div>
+    <div id="toasts" class="toasts"></div>
+  </div>
+
+  <div id="title-overlay" class="overlay">
+    <div class="panel">
+      <h1>Lantern Tide</h1>
+      <p class="hook">A lone lantern-keeper gathers by day, builds a campfire before dusk, and holds the dark at bay for three nights until the rescue boat comes.</p>
+      <p class="goal">Survive three nights. The boat comes at dawn of Day 4.</p>
+      <div class="controls">
+        <div><b>WASD / Arrows</b> — move &nbsp; <b>Shift</b> — run</div>
+        <div><b>E</b> — gather &nbsp; <b>Click / Space</b> — swing the axe</div>
+        <div><b>B</b> — build menu &nbsp; <b>1–6</b> — select slot &nbsp; <b>Q</b> — eat a berry</div>
+        <div><b>F</b> — burn an ember as a flare (repels wisps) &nbsp; <b>P</b> — pause &nbsp; <b>M</b> — mute</div>
+      </div>
+      <button id="start-btn" class="big-btn" type="button">Begin Day 1</button>
+      <p class="tip">Tip: wisps burn in campfire light. Berries regrow at dawn.</p>
+    </div>
+  </div>
+
+  <div id="pause-overlay" class="overlay hidden">
+    <div class="panel">
+      <h2>Paused</h2>
+      <p>The tide waits. The night does not.</p>
+      <button id="resume-btn" class="big-btn" type="button">Resume</button>
+    </div>
+  </div>
+
+  <div id="over-overlay" class="overlay hidden">
+    <div class="panel">
+      <h2>The lantern goes out</h2>
+      <p id="over-cause">A gloam wisp caught you in the dark.</p>
+      <p id="over-stats" class="stats"></p>
+      <button id="restart-btn" class="big-btn" type="button">Try again — same island</button>
+      <button id="new-island-btn" class="big-btn secondary" type="button">New island</button>
+    </div>
+  </div>
+
+  <div id="win-overlay" class="overlay hidden">
+    <div class="panel">
+      <h2>Rescued</h2>
+      <p>Dawn of Day 4. The boat cuts through the mist, and the keeper steps aboard — lantern still burning.</p>
+      <p id="win-stats" class="stats"></p>
+      <button id="restart-btn-win" class="big-btn" type="button">Play again</button>
+    </div>
+  </div>
+</div>
+<script src="src/config.js"></script>
+<script src="src/rng.js"></script>
+<script src="src/audio.js"></script>
+<script src="src/input.js"></script>
+<script src="src/world.js"></script>
+<script src="src/entities.js"></script>
+<script src="src/render.js"></script>
+<script src="src/ui.js"></script>
+<script src="src/main.js"></script>
+</body>
+</html>
