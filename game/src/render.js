@@ -1,557 +1,368 @@
-var LT = window.LT || (window.LT = {});
+// Canvas rendering: terrain, nodes, structures, keeper, wisps, and the night light mask.
+// Night is a flat dark overlay with real light holes cut out of it — never a gradient wash.
+import { CONFIG } from './config.js';
 
-LT.render = (function () {
-  const C = LT.CONFIG;
-  let worldCv = null;
-  let lightCv = null;
-  let miniCv = null;
-  let wctx = null;
-  let lctx = null;
-  let mctx = null;
-  let vw = 1280;
-  let vh = 720;
-  let dpr = 1;
+const DAY_SKY = '#f2d8a0';
+const DAY_GRASS = '#7d9b4a';
+const DAY_SAND = '#e3c98f';
+const NIGHT_OVERLAY = 'rgba(16, 14, 46, 0.82)';
+const AMBER = '#f5a623';
+const WISP_VIOLET = '#8b7ff0';
+const WISP_CYAN = '#6fd3e7';
 
-  function init(ids) {
-    worldCv = document.getElementById(ids.world);
-    lightCv = document.getElementById(ids.light);
-    miniCv = document.getElementById(ids.minimap);
-    wctx = worldCv.getContext('2d');
-    lctx = lightCv.getContext('2d');
-    mctx = miniCv.getContext('2d');
-    resize();
-    window.addEventListener('resize', resize);
-  }
-
-  function resize() {
-    const rect = worldCv.getBoundingClientRect();
-    vw = Math.max(320, Math.floor(rect.width));
-    vh = Math.max(240, Math.floor(rect.height));
-    dpr = Math.min(2, window.devicePixelRatio || 1);
-    [worldCv, lightCv].forEach(function (cv) {
-      cv.width = Math.floor(vw * dpr);
-      cv.height = Math.floor(vh * dpr);
-    });
-    miniCv.width = 264;
-    miniCv.height = 176;
-  }
-
-  function viewSize() {
-    return { w: vw, h: vh };
-  }
-
-  function cameraFor(G) {
-    const p = G.player;
-    const view = viewSize();
-    const tx = Math.max(0, Math.min(C.world.width - view.w, p.x - view.w / 2));
-    const ty = Math.max(0, Math.min(C.world.height - view.h, p.y - view.h / 2));
-    G.camera.tx = tx;
-    G.camera.ty = ty;
-    G.camera.x += (tx - G.camera.x) * 0.12;
-    G.camera.y += (ty - G.camera.y) * 0.12;
-    G.camera.trauma = Math.max(0, G.camera.trauma - 0.03);
-    const sh = G.camera.trauma * G.camera.trauma * 13;
-    return {
-      x: G.camera.x + (Math.random() * 2 - 1) * sh,
-      y: G.camera.y + (Math.random() * 2 - 1) * sh,
-    };
-  }
-
-  function screenToWorld(G, sx, sy) {
-    return { x: sx + G.camera.x, y: sy + G.camera.y };
-  }
-
-  function drawGroundShadow(g, x, y, r) {
-    g.fillStyle = 'rgba(30, 22, 12, 0.28)';
-    g.beginPath();
-    g.ellipse(x, y + r * 0.55, r * 0.9, r * 0.32, 0, 0, Math.PI * 2);
-    g.fill();
-  }
-
-  function drawNode(g, n, t) {
-    const sway = Math.sin(t * 1.1 + n.sway) * 2;
-    if (n.kind === 'tree') {
-      drawGroundShadow(g, n.x, n.y, n.r);
-      if (!n.alive) {
-        g.fillStyle = '#8a6a42';
-        g.beginPath();
-        g.ellipse(n.x, n.y, 12, 8, 0, 0, Math.PI * 2);
-        g.fill();
-        g.fillStyle = '#b08d5e';
-        g.beginPath();
-        g.ellipse(n.x, n.y - 2, 9, 6, 0, 0, Math.PI * 2);
-        g.fill();
-        return;
-      }
-      g.fillStyle = '#6e4a26';
-      g.fillRect(n.x - 4, n.y - 16, 8, 22);
-      g.fillStyle = '#4e7a3a';
-      g.beginPath();
-      g.arc(n.x + sway, n.y - 30, 20, 0, Math.PI * 2);
-      g.arc(n.x - 12 + sway, n.y - 18, 13, 0, Math.PI * 2);
-      g.arc(n.x + 12 + sway, n.y - 18, 13, 0, Math.PI * 2);
-      g.fill();
-      g.fillStyle = '#5d8a44';
-      g.beginPath();
-      g.arc(n.x - 4 + sway, n.y - 34, 11, 0, Math.PI * 2);
-      g.fill();
-      return;
-    }
-    if (n.kind === 'rock') {
-      drawGroundShadow(g, n.x, n.y, n.r);
-      if (!n.alive) {
-        g.fillStyle = '#7d7d74';
-        g.beginPath();
-        g.ellipse(n.x, n.y, 16, 7, 0, 0, Math.PI * 2);
-        g.fill();
-        return;
-      }
-      const v = n.variant;
-      g.fillStyle = '#8d8d84';
-      g.beginPath();
-      g.moveTo(n.x - 18, n.y + 8);
-      g.lineTo(n.x - 10 - v * 6, n.y - 14 - v * 6);
-      g.lineTo(n.x + 8, n.y - 18);
-      g.lineTo(n.x + 18, n.y + 2);
-      g.lineTo(n.x + 10, n.y + 10);
-      g.closePath();
-      g.fill();
-      g.fillStyle = '#a8a8a0';
-      g.beginPath();
-      g.moveTo(n.x - 10 - v * 6, n.y - 14 - v * 6);
-      g.lineTo(n.x + 8, n.y - 18);
-      g.lineTo(n.x + 2, n.y - 4);
-      g.closePath();
-      g.fill();
-      return;
-    }
-    if (n.kind === 'bush') {
-      drawGroundShadow(g, n.x, n.y, n.r);
-      if (!n.alive) {
-        g.strokeStyle = '#7a5a34';
-        g.lineWidth = 2;
-        for (let i = 0; i < 4; i++) {
-          g.beginPath();
-          g.moveTo(n.x - 8 + i * 5, n.y + 4);
-          g.lineTo(n.x - 10 + i * 6, n.y - 10 - (i % 2) * 4);
-          g.stroke();
-        }
-        return;
-      }
-      g.fillStyle = '#3f6b2e';
-      g.beginPath();
-      g.arc(n.x - 8, n.y - 4, 10, 0, Math.PI * 2);
-      g.arc(n.x + 8, n.y - 4, 10, 0, Math.PI * 2);
-      g.arc(n.x, n.y - 12, 12, 0, Math.PI * 2);
-      g.fill();
-      const berries = Math.ceil((n.hp / n.maxHp) * 5);
-      g.fillStyle = '#c2404f';
-      for (let i = 0; i < berries; i++) {
-        const bx = n.x - 10 + i * 5 + (i % 2) * 3;
-        const by = n.y - 14 + (i % 3) * 5;
-        g.beginPath();
-        g.arc(bx, by, 2.6, 0, Math.PI * 2);
-        g.fill();
-      }
-      return;
-    }
-    const sw = Math.sin(t * 1.6 + n.sway) * 3;
-    g.strokeStyle = n.alive ? '#6d8a45' : '#a89a6a';
-    g.lineWidth = 2;
-    for (let i = -2; i <= 2; i++) {
-      const bx = n.x + i * 5;
-      const h = n.alive ? 16 : 7;
-      g.beginPath();
-      g.moveTo(bx, n.y + 2);
-      g.quadraticCurveTo(bx + sw * 0.4, n.y - h * 0.6, bx + sw, n.y - h);
-      g.stroke();
-    }
-  }
-
-  function drawBuild(g, b, t) {
-    if (b.kind === 'campfire') {
-      drawGroundShadow(g, b.x, b.y, 26);
-      g.fillStyle = '#8d8d84';
-      for (let i = 0; i < 7; i++) {
-        const a = (i / 7) * Math.PI * 2;
-        g.beginPath();
-        g.arc(b.x + Math.cos(a) * 20, b.y + Math.sin(a) * 12, 4.5, 0, Math.PI * 2);
-        g.fill();
-      }
-      g.strokeStyle = '#6e4a26';
-      g.lineWidth = 5;
-      g.beginPath();
-      g.moveTo(b.x - 12, b.y - 4);
-      g.lineTo(b.x + 12, b.y + 4);
-      g.moveTo(b.x + 12, b.y - 4);
-      g.lineTo(b.x - 12, b.y + 4);
-      g.stroke();
-      const fl = Math.sin(t * 9 + b.flicker) * 2.5 + Math.sin(t * 13 + b.flicker * 2) * 1.5;
-      g.fillStyle = 'rgba(245, 166, 35, 0.85)';
-      g.beginPath();
-      g.ellipse(b.x, b.y - 8 + fl * 0.3, 9, 13 + fl, 0, 0, Math.PI * 2);
-      g.fill();
-      g.fillStyle = '#e8862e';
-      g.beginPath();
-      g.ellipse(b.x, b.y - 6, 6, 9 + fl * 0.7, 0, 0, Math.PI * 2);
-      g.fill();
-      g.fillStyle = '#ffd97a';
-      g.beginPath();
-      g.ellipse(b.x, b.y - 4, 3.4, 5.5 + fl * 0.5, 0, 0, Math.PI * 2);
-      g.fill();
-      return;
-    }
-    drawGroundShadow(g, b.x, b.y, 24);
-    g.fillStyle = '#9a7a4a';
-    for (let i = 0; i < 5; i++) {
-      const a = (i / 5) * Math.PI * 2 + 0.4;
-      const sx = b.x + Math.cos(a) * 14;
-      const sy = b.y + Math.sin(a) * 9;
-      g.beginPath();
-      g.moveTo(sx - 5, sy + 8);
-      g.lineTo(sx, sy - 14);
-      g.lineTo(sx + 5, sy + 8);
-      g.closePath();
-      g.fill();
-    }
-    g.fillStyle = '#6e4a26';
-    g.beginPath();
-    g.arc(b.x, b.y, 5, 0, Math.PI * 2);
-    g.fill();
-  }
-
-  function drawWisp(g, w, t) {
-    const pulse = 1 + Math.sin(t * 5 + w.x * 0.01) * 0.08;
-    const glowR = 34 * pulse;
-    const grad = g.createRadialGradient(w.x, w.y, 2, w.x, w.y, glowR);
-    grad.addColorStop(0, 'rgba(139, 127, 240, 0.55)');
-    grad.addColorStop(1, 'rgba(139, 127, 240, 0)');
-    g.fillStyle = grad;
-    g.beginPath();
-    g.arc(w.x, w.y, glowR, 0, Math.PI * 2);
-    g.fill();
-    if (w.state === 'windup') {
-      const k = w.t / C.wisp.windupSeconds;
-      g.strokeStyle = 'rgba(229, 72, 77, ' + (0.4 + 0.6 * k) + ')';
-      g.lineWidth = 2.5;
-      g.beginPath();
-      g.arc(w.x, w.y, 26 + (1 - k) * 26, 0, Math.PI * 2);
-      g.stroke();
-    }
-    const bob = Math.sin(t * 3 + w.y * 0.02) * 3;
-    const by = w.y + bob;
-    g.fillStyle = '#2a2340';
-    g.beginPath();
-    g.moveTo(w.x, by - 18);
-    g.bezierCurveTo(w.x + 12, by - 10, w.x + 11, by + 8, w.x, by + 14);
-    g.bezierCurveTo(w.x - 11, by + 8, w.x - 12, by - 10, w.x, by - 18);
-    g.fill();
-    g.strokeStyle = 'rgba(139, 127, 240, 0.9)';
-    g.lineWidth = 1.6;
-    g.stroke();
-    if (w.mode === 'lurker') {
-      g.strokeStyle = 'rgba(139, 127, 240, 0.55)';
-      g.lineWidth = 3;
-      g.beginPath();
-      g.moveTo(w.x, by + 12);
-      g.quadraticCurveTo(w.x + 8 + Math.sin(t * 6) * 4, by + 20, w.x - 2, by + 26);
-      g.stroke();
-    } else {
-      g.fillStyle = '#8b7ff0';
-      g.beginPath();
-      g.moveTo(w.x, by - 24);
-      g.lineTo(w.x - 4, by - 14);
-      g.lineTo(w.x + 4, by - 14);
-      g.closePath();
-      g.fill();
-    }
-    g.fillStyle = '#a5f3fc';
-    g.beginPath();
-    g.arc(w.x - 4.5, by - 4, 2.4, 0, Math.PI * 2);
-    g.arc(w.x + 4.5, by - 4, 2.4, 0, Math.PI * 2);
-    g.fill();
-    g.fillStyle = 'rgba(255, 255, 255, 0.9)';
-    g.beginPath();
-    g.arc(w.x - 4.5, by - 4.6, 1, 0, Math.PI * 2);
-    g.arc(w.x + 4.5, by - 4.6, 1, 0, Math.PI * 2);
-    g.fill();
-  }
-
-  function drawPlayer(g, p, t) {
-    drawGroundShadow(g, p.x, p.y, 14);
-    if (p.iframe > 0 && Math.floor(t * 14) % 2 === 0) {
-      g.globalAlpha = 0.45;
-    }
-    const bob = p.moving ? Math.sin(t * 11) * 1.5 : Math.sin(t * 2) * 0.8;
-    const by = p.y + bob * 0.4;
-    g.fillStyle = '#5a3520';
-    g.beginPath();
-    g.arc(p.x, by - 2, 13, 0, Math.PI * 2);
-    g.fill();
-    g.fillStyle = '#e8c39a';
-    g.beginPath();
-    g.arc(p.x, by - 5, 8.5, 0, Math.PI * 2);
-    g.fill();
-    g.fillStyle = '#5a3520';
-    g.beginPath();
-    g.arc(p.x, by - 8, 8.5, Math.PI, 0);
-    g.fill();
-    const lx = p.x + Math.cos(p.dir) * 20;
-    const ly = by + Math.sin(p.dir) * 14 - 2;
-    g.strokeStyle = '#4a2c18';
-    g.lineWidth = 2;
-    g.beginPath();
-    g.moveTo(p.x + Math.cos(p.dir) * 10, by);
-    g.lineTo(lx, ly);
-    g.stroke();
-    const lg = g.createRadialGradient(lx, ly, 1, lx, ly, 12);
-    lg.addColorStop(0, 'rgba(255, 214, 120, 0.95)');
-    lg.addColorStop(1, 'rgba(245, 166, 35, 0)');
-    g.fillStyle = lg;
-    g.beginPath();
-    g.arc(lx, ly, 12, 0, Math.PI * 2);
-    g.fill();
-    g.fillStyle = '#3a2412';
-    g.beginPath();
-    g.arc(lx, ly, 3.4, 0, Math.PI * 2);
-    g.fill();
-    if (p.swingT > 0) {
-      const k = 1 - p.swingT / p.swingDur;
-      const a0 = p.swingAngle - C.player.swingArc / 2 + k * C.player.swingArc;
-      g.strokeStyle = 'rgba(247, 243, 232, ' + (0.85 * (1 - k * 0.6)) + ')';
-      g.lineWidth = 4.5;
-      g.beginPath();
-      g.arc(p.x, by, 44, p.swingAngle - C.player.swingArc / 2, a0);
-      g.stroke();
-      const hx = p.x + Math.cos(a0) * 44;
-      const hy = by + Math.sin(a0) * 44;
-      g.strokeStyle = '#6e4a26';
-      g.lineWidth = 3.5;
-      g.beginPath();
-      g.moveTo(p.x, by);
-      g.lineTo(hx, hy);
-      g.stroke();
-      g.fillStyle = '#c9c9c0';
-      g.beginPath();
-      g.arc(hx, hy, 6, 0, Math.PI * 2);
-      g.fill();
-    }
-    g.globalAlpha = 1;
-  }
-
-  function draw(G) {
-    const t = G.elapsed;
-    const cam = cameraFor(G);
-    wctx.setTransform(1, 0, 0, 1, 0, 0);
-    wctx.clearRect(0, 0, worldCv.width, worldCv.height);
-    wctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    wctx.save();
-    wctx.translate(-cam.x, -cam.y);
-    wctx.drawImage(G.world.ground, 0, 0);
-    for (let i = 0; i < G.world.stoneCircle.length; i++) {
-      const s = G.world.stoneCircle[i];
-      wctx.fillStyle = '#7d7d74';
-      wctx.beginPath();
-      wctx.ellipse(s.x, s.y, 9, 16, 0, 0, Math.PI * 2);
-      wctx.fill();
-      wctx.fillStyle = '#9a9a92';
-      wctx.beginPath();
-      wctx.ellipse(s.x - 2, s.y - 4, 5, 10, 0, 0, Math.PI * 2);
-      wctx.fill();
-    }
-    const drawables = [];
-    for (let i = 0; i < G.world.nodes.length; i++) drawables.push({ y: G.world.nodes[i].y, kind: 'node', ref: G.world.nodes[i] });
-    for (let i = 0; i < G.world.builds.length; i++) drawables.push({ y: G.world.builds[i].y, kind: 'build', ref: G.world.builds[i] });
-    for (let i = 0; i < G.embers.length; i++) drawables.push({ y: G.embers[i].y, kind: 'ember', ref: G.embers[i] });
-    for (let i = 0; i < G.wisps.length; i++) drawables.push({ y: G.wisps[i].y, kind: 'wisp', ref: G.wisps[i] });
-    drawables.push({ y: G.player.y, kind: 'player', ref: G.player });
-    drawables.sort(function (a, b) { return a.y - b.y; });
-    for (let i = 0; i < drawables.length; i++) {
-      const d = drawables[i];
-      if (d.kind === 'node') drawNode(wctx, d.ref, t);
-      else if (d.kind === 'build') drawBuild(wctx, d.ref, t);
-      else if (d.kind === 'wisp') drawWisp(wctx, d.ref, t);
-      else if (d.kind === 'player') drawPlayer(wctx, d.ref, t);
-      else {
-        const e = d.ref;
-        const bobY = Math.sin(t * 4 + e.t * 3) * 3;
-        const grad = wctx.createRadialGradient(e.x, e.y + bobY, 1, e.x, e.y + bobY, 12);
-        grad.addColorStop(0, 'rgba(139, 127, 240, 0.9)');
-        grad.addColorStop(1, 'rgba(139, 127, 240, 0)');
-        wctx.fillStyle = grad;
-        wctx.beginPath();
-        wctx.arc(e.x, e.y + bobY, 12, 0, Math.PI * 2);
-        wctx.fill();
-        wctx.fillStyle = '#c9b8ff';
-        wctx.save();
-        wctx.translate(e.x, e.y + bobY);
-        wctx.rotate(Math.PI / 4);
-        wctx.fillRect(-4, -4, 8, 8);
-        wctx.restore();
-      }
-    }
-    for (let i = 0; i < G.particles.length; i++) {
-      const p = G.particles[i];
-      wctx.globalAlpha = Math.max(0, p.life / p.maxLife);
-      wctx.fillStyle = p.color;
-      wctx.beginPath();
-      wctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
-      wctx.fill();
-    }
-    wctx.globalAlpha = 1;
-    for (let i = 0; i < G.flares.length; i++) {
-      const f = G.flares[i];
-      const remain = 1 - f.t / f.dur;
-      const fr = C.flare.lightRadius * (0.35 + 0.65 * remain);
-      const grad = wctx.createRadialGradient(f.x, f.y, 4, f.x, f.y, fr);
-      grad.addColorStop(0, 'rgba(255, 214, 120, ' + (0.85 * remain + 0.1) + ')');
-      grad.addColorStop(0.45, 'rgba(245, 166, 35, ' + (0.4 * remain) + ')');
-      grad.addColorStop(1, 'rgba(139, 127, 240, 0)');
-      wctx.fillStyle = grad;
-      wctx.beginPath();
-      wctx.arc(f.x, f.y, fr, 0, Math.PI * 2);
-      wctx.fill();
-      wctx.fillStyle = '#fff3c9';
-      wctx.beginPath();
-      wctx.arc(f.x, f.y - 4, 6 + Math.sin(t * 12) * 1.5, 0, Math.PI * 2);
-      wctx.fill();
-    }
-    if (G.buildChannel) {
-      const ch = G.buildChannel;
-      const k = ch.t / ch.dur;
-      wctx.strokeStyle = 'rgba(247, 243, 232, 0.9)';
-      wctx.lineWidth = 4;
-      wctx.beginPath();
-      wctx.arc(ch.x, ch.y - 30, 16, -Math.PI / 2, -Math.PI / 2 + k * Math.PI * 2);
-      wctx.stroke();
-      wctx.fillStyle = '#f7f3e8';
-      wctx.font = 'bold 12px sans-serif';
-      wctx.textAlign = 'center';
-      wctx.fillText('Building…', ch.x, ch.y - 52);
-    }
-    if (G.placing) {
-      const wp = screenToWorld(G, LT.input.mouse.x, LT.input.mouse.y);
-      const valid = G.placingValid;
-      wctx.strokeStyle = valid ? 'rgba(125, 160, 92, 0.95)' : 'rgba(229, 72, 77, 0.95)';
-      wctx.fillStyle = valid ? 'rgba(125, 160, 92, 0.18)' : 'rgba(229, 72, 77, 0.18)';
-      wctx.lineWidth = 2;
-      wctx.beginPath();
-      wctx.arc(wp.x, wp.y, 26, 0, Math.PI * 2);
-      wctx.fill();
-      wctx.stroke();
-    }
-    wctx.font = 'bold 13px sans-serif';
-    wctx.textAlign = 'center';
-    for (let i = 0; i < G.floats.length; i++) {
-      const f = G.floats[i];
-      wctx.globalAlpha = Math.max(0, Math.min(1, f.life / f.maxLife));
-      wctx.strokeStyle = 'rgba(20, 16, 24, 0.8)';
-      wctx.lineWidth = 3;
-      wctx.strokeText(f.text, f.x, f.y);
-      wctx.fillStyle = f.color;
-      wctx.fillText(f.text, f.x, f.y);
-    }
-    wctx.globalAlpha = 1;
-    wctx.restore();
-    const phase = LT.world.phaseAt(G.t);
-    if (phase === 'dusk') {
-      wctx.fillStyle = 'rgba(245, 120, 60, 0.07)';
-      wctx.fillRect(0, 0, vw, vh);
-    } else if (phase === 'dawn') {
-      wctx.fillStyle = 'rgba(255, 190, 110, 0.06)';
-      wctx.fillRect(0, 0, vw, vh);
-    }
-    drawLight(G, cam);
-    drawMinimap(G);
-  }
-
-  function punchHole(g, x, y, r, alpha) {
-    const grad = g.createRadialGradient(x, y, 4, x, y, r);
-    grad.addColorStop(0, 'rgba(0, 0, 0, ' + alpha + ')');
-    grad.addColorStop(0.7, 'rgba(0, 0, 0, ' + alpha * 0.55 + ')');
-    grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
-    g.fillStyle = grad;
-    g.beginPath();
-    g.arc(x, y, r, 0, Math.PI * 2);
-    g.fill();
-  }
-
-  function drawLight(G, cam) {
-    const dark = LT.world.darkness(G.t);
-    lctx.setTransform(1, 0, 0, 1, 0, 0);
-    lctx.clearRect(0, 0, lightCv.width, lightCv.height);
-    if (dark <= 0.001) return;
-    lctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    lctx.fillStyle = 'rgba(8, 10, 26, ' + dark + ')';
-    lctx.fillRect(0, 0, vw, vh);
-    lctx.globalCompositeOperation = 'destination-out';
-    const p = G.player;
-    const lightR = G.inv.torch > 0 ? C.builds.torch.lightRadius : C.player.lightRadius;
-    punchHole(lctx, p.x - cam.x, p.y - cam.y, lightR, 1);
-    for (let i = 0; i < G.world.builds.length; i++) {
-      const b = G.world.builds[i];
-      if (b.kind !== 'campfire') continue;
-      const fl = Math.sin(G.elapsed * 9 + b.flicker) * 8;
-      punchHole(lctx, b.x - cam.x, b.y - cam.y, C.builds.campfire.lightRadius + fl, 1);
-    }
-    for (let i = 0; i < G.wisps.length; i++) {
-      const w = G.wisps[i];
-      punchHole(lctx, w.x - cam.x, w.y - cam.y, 30, 0.6);
-    }
-    for (let i = 0; i < G.embers.length; i++) {
-      const e = G.embers[i];
-      punchHole(lctx, e.x - cam.x, e.y - cam.y, 20, 0.55);
-    }
-    for (let i = 0; i < G.flares.length; i++) {
-      const f = G.flares[i];
-      const remain = 1 - f.t / f.dur;
-      const fl = Math.sin(G.elapsed * 11 + f.t * 3) * 12;
-      punchHole(lctx, f.x - cam.x, f.y - cam.y, C.flare.lightRadius * (0.35 + 0.65 * remain) + fl, 1);
-    }
-    lctx.globalCompositeOperation = 'source-over';
-  }
-
-  function drawMinimap(G) {
-    const mw = 132;
-    const mh = 88;
-    mctx.setTransform(1, 0, 0, 1, 0, 0);
-    mctx.clearRect(0, 0, miniCv.width, miniCv.height);
-    mctx.setTransform(2, 0, 0, 2, 0, 0);
-    mctx.drawImage(G.world.ground, 0, 0, mw, mh);
-    const sx = mw / C.world.width;
-    const sy = mh / C.world.height;
-    for (let i = 0; i < G.world.builds.length; i++) {
-      const b = G.world.builds[i];
-      mctx.fillStyle = b.kind === 'campfire' ? '#f5a623' : '#a9713f';
-      mctx.beginPath();
-      mctx.arc(b.x * sx, b.y * sy, 3, 0, Math.PI * 2);
-      mctx.fill();
-    }
-    for (let i = 0; i < G.wisps.length; i++) {
-      const w = G.wisps[i];
-      mctx.fillStyle = '#8b7ff0';
-      mctx.beginPath();
-      mctx.arc(w.x * sx, w.y * sy, 2.4, 0, Math.PI * 2);
-      mctx.fill();
-    }
-    mctx.fillStyle = '#f7f3e8';
-    mctx.strokeStyle = '#141018';
-    mctx.lineWidth = 1;
-    mctx.beginPath();
-    mctx.arc(G.player.x * sx, G.player.y * sy, 3.2, 0, Math.PI * 2);
-    mctx.fill();
-    mctx.stroke();
-    const view = viewSize();
-    mctx.strokeStyle = 'rgba(247, 243, 232, 0.75)';
-    mctx.lineWidth = 1;
-    mctx.strokeRect(G.camera.x * sx, G.camera.y * sy, view.w * sx, view.h * sy);
-  }
-
-  return {
-    init: init,
-    resize: resize,
-    viewSize: viewSize,
-    draw: draw,
-    screenToWorld: screenToWorld,
+export function createRenderer(canvas) {
+  const ctx = canvas.getContext('2d');
+  const renderer = {
+    canvas,
+    ctx,
+    viewWidth: 1280,
+    viewHeight: 720,
+    cameraX: 0,
+    cameraY: 0,
+    shakeX: 0,
+    shakeY: 0,
   };
-})();
+
+  renderer.resize = function resize(cssWidth, cssHeight, dpr) {
+    const scale = Math.min(dpr || 1, 2);
+    renderer.viewWidth = cssWidth;
+    renderer.viewHeight = cssHeight;
+    canvas.width = Math.round(cssWidth * scale);
+    canvas.height = Math.round(cssHeight * scale);
+    canvas.style.width = `${cssWidth}px`;
+    canvas.style.height = `${cssHeight}px`;
+    ctx.setTransform(scale, 0, 0, scale, 0, 0);
+  };
+
+  renderer.updateCamera = function updateCamera(player, trauma) {
+    const targetX = player.x - renderer.viewWidth / 2;
+    const targetY = player.y - renderer.viewHeight / 2;
+    renderer.cameraX += (targetX - renderer.cameraX) * 0.12;
+    renderer.cameraY += (targetY - renderer.cameraY) * 0.12;
+    renderer.cameraX = Math.max(0, Math.min(CONFIG.worldWidth - renderer.viewWidth, renderer.cameraX));
+    renderer.cameraY = Math.max(0, Math.min(CONFIG.worldHeight - renderer.viewHeight, renderer.cameraY));
+    const shake = trauma * trauma * 14;
+    renderer.shakeX = (Math.random() * 2 - 1) * shake;
+    renderer.shakeY = (Math.random() * 2 - 1) * shake;
+  };
+
+  function drawGround(world, isNight, time) {
+    ctx.fillStyle = '#1d2f4d';
+    ctx.fillRect(0, 0, renderer.viewWidth, renderer.viewHeight);
+    const cx = CONFIG.islandCenterX - renderer.cameraX;
+    const cy = CONFIG.islandCenterY - renderer.cameraY;
+    ctx.save();
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, CONFIG.islandRadiusX, CONFIG.islandRadiusY, 0, 0, Math.PI * 2);
+    ctx.clip();
+    ctx.fillStyle = isNight ? '#3d4a2e' : DAY_GRASS;
+    ctx.fillRect(cx - CONFIG.islandRadiusX, cy - CONFIG.islandRadiusY, CONFIG.islandRadiusX * 2, CONFIG.islandRadiusY * 2);
+    // Sand ring near the shore.
+    ctx.strokeStyle = isNight ? '#6b6242' : DAY_SAND;
+    ctx.lineWidth = 46;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, CONFIG.islandRadiusX - 20, CONFIG.islandRadiusY - 20, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    // Scattered grass tufts for texture, seeded positions so they never jump.
+    ctx.strokeStyle = isNight ? '#55683a' : '#6b8a3e';
+    ctx.lineWidth = 2;
+    for (let i = 0; i < 90; i++) {
+      const a = (i * 2.39996) % (Math.PI * 2);
+      const r = (i * 0.37) % 0.92;
+      const gx = cx + Math.cos(a) * r * CONFIG.islandRadiusX;
+      const gy = cy + Math.sin(a) * r * CONFIG.islandRadiusY;
+      ctx.beginPath();
+      ctx.moveTo(gx, gy);
+      ctx.lineTo(gx + 3, gy - 7);
+      ctx.moveTo(gx + 5, gy);
+      ctx.lineTo(gx + 8, gy - 6);
+      ctx.stroke();
+    }
+    ctx.restore();
+    // Tide line.
+    ctx.strokeStyle = isNight ? 'rgba(111, 211, 231, 0.25)' : 'rgba(255, 255, 255, 0.45)';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, CONFIG.islandRadiusX + 6, CONFIG.islandRadiusY + 6, 0, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  function drawNode(node, isNight, time) {
+    const x = node.x - renderer.cameraX;
+    const y = node.y - renderer.cameraY;
+    if (x < -80 || y < -80 || x > renderer.viewWidth + 80 || y > renderer.viewHeight + 80) return;
+    const wobble = node.depleted ? 0 : Math.sin(time * 1.4 + node.wobble) * 2;
+    if (node.type === 'tree') {
+      ctx.fillStyle = isNight ? '#4a3823' : '#6b4a26';
+      ctx.fillRect(x - 5, y - 6, 10, 26);
+      ctx.fillStyle = node.depleted ? (isNight ? '#2e4423' : '#5c7a3a') : (isNight ? '#3f5a2e' : '#4e7a33');
+      ctx.beginPath();
+      ctx.arc(x, y - 22 + wobble, 24, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = isNight ? '#4a6a36' : '#5d8a3e';
+      ctx.beginPath();
+      ctx.arc(x - 12, y - 12 + wobble, 14, 0, Math.PI * 2);
+      ctx.arc(x + 12, y - 12 + wobble, 14, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (node.type === 'rock') {
+      ctx.fillStyle = isNight ? '#4c4a55' : '#8d8a94';
+      ctx.beginPath();
+      ctx.moveTo(x - 22, y + 10);
+      ctx.lineTo(x - 14, y - 14);
+      ctx.lineTo(x + 8, y - 18);
+      ctx.lineTo(x + 22, y + 8);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = isNight ? '#5d5a68' : '#a5a2ad';
+      ctx.beginPath();
+      ctx.moveTo(x - 12, y - 8);
+      ctx.lineTo(x + 4, y - 14);
+      ctx.lineTo(x + 14, y - 2);
+      ctx.closePath();
+      ctx.fill();
+    } else if (node.type === 'bush') {
+      ctx.fillStyle = node.depleted ? (isNight ? '#3a3f2a' : '#6f7f45') : (isNight ? '#4a5a34' : '#7a8f3e');
+      for (const [dx, dy, r] of [[-10, 0, 12], [8, -2, 13], [0, -10, 12]]) {
+        ctx.beginPath();
+        ctx.arc(x + dx, y + dy, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      if (!node.depleted) {
+        ctx.fillStyle = '#c94f5e';
+        for (const [dx, dy] of [[-12, -6], [4, -12], [12, 2]]) {
+          ctx.beginPath();
+          ctx.arc(x + dx, y + dy, 3.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    } else {
+      ctx.strokeStyle = isNight ? '#7a8a4a' : '#a8b45a';
+      ctx.lineWidth = 2.5;
+      for (const dx of [-12, -4, 5, 12]) {
+        ctx.beginPath();
+        ctx.moveTo(x + dx, y + 8);
+        ctx.quadraticCurveTo(x + dx + 2, y - 8, x + dx + 6, y - 14 + wobble);
+        ctx.stroke();
+      }
+    }
+    if (node.depleted) {
+      ctx.fillStyle = 'rgba(247, 243, 232, 0.55)';
+      ctx.font = '11px system-ui';
+      ctx.textAlign = 'center';
+      ctx.fillText('regrows at dawn', x, y + 30);
+    }
+  }
+
+  function drawCampfire(fire, time) {
+    const x = fire.x - renderer.cameraX;
+    const y = fire.y - renderer.cameraY;
+    ctx.fillStyle = '#5a4632';
+    ctx.beginPath();
+    ctx.arc(x, y, 20, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#3d2f22';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(x - 14, y - 8);
+    ctx.lineTo(x + 14, y + 8);
+    ctx.moveTo(x + 14, y - 8);
+    ctx.lineTo(x - 14, y + 8);
+    ctx.stroke();
+    const flick = Math.sin(time * 9 + fire.x) * 3 + Math.sin(time * 13) * 2;
+    ctx.fillStyle = '#e86a1f';
+    ctx.beginPath();
+    ctx.moveTo(x - 10, y - 4);
+    ctx.quadraticCurveTo(x - 12, y - 26 - flick, x, y - 34 - flick);
+    ctx.quadraticCurveTo(x + 12, y - 26 - flick, x + 10, y - 4);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = AMBER;
+    ctx.beginPath();
+    ctx.moveTo(x - 6, y - 4);
+    ctx.quadraticCurveTo(x - 7, y - 18 - flick, x, y - 24 - flick);
+    ctx.quadraticCurveTo(x + 7, y - 18 - flick, x + 6, y - 4);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  function drawSpikes(spike) {
+    const x = spike.x - renderer.cameraX;
+    const y = spike.y - renderer.cameraY;
+    ctx.strokeStyle = '#8a6b42';
+    ctx.lineWidth = 4;
+    for (const [dx, dy, h] of [[-12, 6, 22], [0, -8, 28], [12, 6, 22], [-4, 10, 18], [6, 12, 16]]) {
+      ctx.beginPath();
+      ctx.moveTo(x + dx - 5, y + dy + 8);
+      ctx.lineTo(x + dx, y + dy - h);
+      ctx.lineTo(x + dx + 5, y + dy + 8);
+      ctx.closePath();
+      ctx.stroke();
+    }
+  }
+
+  function drawPlayer(player, time, isNight) {
+    const x = player.x - renderer.cameraX;
+    const y = player.y - renderer.cameraY;
+    const bob = player.moving ? Math.sin(player.bobPhase) * 2 : Math.sin(time * 2) * 1;
+    const hurtFlash = player.hurtTimer > 0.6;
+    ctx.save();
+    ctx.translate(x, y + bob);
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.25)';
+    ctx.beginPath();
+    ctx.ellipse(0, 16, 16, 6, 0, 0, Math.PI * 2);
+    ctx.fill();
+    // Cloak.
+    ctx.fillStyle = hurtFlash ? '#c94f5e' : '#3e5a78';
+    ctx.beginPath();
+    ctx.moveTo(-12, 14);
+    ctx.quadraticCurveTo(-14, -6, -6, -10);
+    ctx.lineTo(6, -10);
+    ctx.quadraticCurveTo(14, -6, 12, 14);
+    ctx.closePath();
+    ctx.fill();
+    // Head + hood.
+    ctx.fillStyle = '#e8c9a0';
+    ctx.beginPath();
+    ctx.arc(0, -16, 9, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#2c4a66';
+    ctx.beginPath();
+    ctx.arc(0, -18, 10, Math.PI, 0);
+    ctx.fill();
+    // Lantern arm: the lantern swings toward the facing direction.
+    const lx = Math.cos(player.facing) * 20;
+    const ly = Math.sin(player.facing) * 12 - 2;
+    ctx.strokeStyle = '#2c4a66';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(0, -4);
+    ctx.lineTo(lx, ly);
+    ctx.stroke();
+    ctx.fillStyle = '#2b2118';
+    ctx.fillRect(lx - 5, ly - 6, 10, 12);
+    ctx.fillStyle = AMBER;
+    ctx.beginPath();
+    ctx.arc(lx, ly, 4.5, 0, Math.PI * 2);
+    ctx.fill();
+    // Axe swing arc.
+    if (player.swingTimer > 0) {
+      const progress = 1 - player.swingTimer / CONFIG.swingCooldown;
+      const angle = player.swingAngle - 0.9 + progress * 1.8;
+      ctx.strokeStyle = 'rgba(247, 243, 232, 0.85)';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(0, 0, 34, angle - 0.35, angle + 0.35);
+      ctx.stroke();
+      const hx = Math.cos(angle) * 34;
+      const hy = Math.sin(angle) * 34;
+      ctx.fillStyle = '#9aa0a8';
+      ctx.beginPath();
+      ctx.arc(hx, hy, 5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  function drawWisp(wisp, time) {
+    const x = wisp.x - renderer.cameraX;
+    const y = wisp.y - renderer.cameraY;
+    const pulse = 0.5 + Math.sin(time * 5 + wisp.pulsePhase) * 0.5;
+    if (wisp.kind === 'charger' && wisp.state === 'windup') {
+      ctx.strokeStyle = '#e5484d';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(x, y, 34 + pulse * 8, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    const aura = wisp.kind === 'charger' ? WISP_CYAN : WISP_VIOLET;
+    ctx.globalAlpha = 0.35 + pulse * 0.25;
+    ctx.fillStyle = aura;
+    ctx.beginPath();
+    ctx.arc(x, y, 26 + pulse * 6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = '#241f2a';
+    ctx.beginPath();
+    ctx.arc(x, y, 13, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = aura;
+    ctx.beginPath();
+    ctx.arc(x - 5, y - 2, 2.5, 0, Math.PI * 2);
+    ctx.arc(x + 5, y - 2, 2.5, 0, Math.PI * 2);
+    ctx.fill();
+    // Wisp tail.
+    ctx.strokeStyle = aura;
+    ctx.globalAlpha = 0.6;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(x, y + 10);
+    ctx.quadraticCurveTo(x + Math.sin(time * 4 + wisp.pulsePhase) * 8, y + 26, x, y + 34);
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
+
+  renderer.render = function render(state, time) {
+    const { world, player, wisps, particles, floats, isNight, flareActive, lanternRadius } = state;
+    ctx.clearRect(0, 0, renderer.viewWidth, renderer.viewHeight);
+    ctx.save();
+    ctx.translate(renderer.shakeX, renderer.shakeY);
+    drawGround(world, isNight, time);
+    for (const spike of world.spikes) drawSpikes(spike);
+    for (const node of world.nodes) drawNode(node, isNight, time);
+    for (const fire of world.campfires) drawCampfire(fire, time);
+    for (const wisp of wisps) drawWisp(wisp, time);
+    drawPlayer(player, time, isNight);
+    particles.each((p) => {
+      ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
+      ctx.fillStyle = p.color;
+      ctx.beginPath();
+      ctx.arc(p.x - renderer.cameraX, p.y - renderer.cameraY, p.size, 0, Math.PI * 2);
+      ctx.fill();
+    });
+    ctx.globalAlpha = 1;
+    floats.each((f) => {
+      ctx.globalAlpha = Math.max(0, Math.min(1, f.life));
+      ctx.fillStyle = f.color;
+      ctx.font = '700 15px system-ui';
+      ctx.textAlign = 'center';
+      ctx.fillText(f.text, f.x - renderer.cameraX, f.y - renderer.cameraY);
+    });
+    ctx.globalAlpha = 1;
+    ctx.restore();
+
+    // Night light mask: a flat dark overlay with holes cut where light actually falls.
+    // The mask canvas is reused across frames instead of allocated per frame.
+    if (isNight) {
+      if (!renderer._nightMask) {
+        renderer._nightMask = document.createElement('canvas');
+      }
+      const mask = renderer._nightMask;
+      if (mask.width !== renderer.viewWidth || mask.height !== renderer.viewHeight) {
+        mask.width = renderer.viewWidth;
+        mask.height = renderer.viewHeight;
+      }
+      const mctx = mask.getContext('2d');
+      mctx.globalCompositeOperation = 'source-over';
+      mctx.clearRect(0, 0, renderer.viewWidth, renderer.viewHeight);
+      mctx.fillStyle = NIGHT_OVERLAY;
+      mctx.fillRect(0, 0, renderer.viewWidth, renderer.viewHeight);
+      mctx.globalCompositeOperation = 'destination-out';
+      function cutLight(wx, wy, radius, strength) {
+        const sx = wx - renderer.cameraX;
+        const sy = wy - renderer.cameraY;
+        const g = mctx.createRadialGradient(sx, sy, radius * 0.15, sx, sy, radius);
+        g.addColorStop(0, `rgba(0, 0, 0, ${strength})`);
+        g.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        mctx.fillStyle = g;
+        mctx.beginPath();
+        mctx.arc(sx, sy, radius, 0, Math.PI * 2);
+        mctx.fill();
+      }
+      cutLight(player.x, player.y, flareActive ? CONFIG.flareRadius : lanternRadius, 0.96);
+      for (const fire of world.campfires) cutLight(fire.x, fire.y, CONFIG.campfireLightRadius, 0.95);
+      ctx.drawImage(mask, 0, 0);
+    }
+  };
+
+  return renderer;
+}

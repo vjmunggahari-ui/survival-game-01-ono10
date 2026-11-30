@@ -1,246 +1,142 @@
-var LT = window.LT || (window.LT = {});
+// DOM HUD and screens — kept out of the canvas so text stays crisp and keyboard-reachable.
+import { CONFIG, RECIPES, SLOT_DEFS } from './config.js';
 
-LT.ui = (function () {
-  const C = LT.CONFIG;
-  const SLOT_COLORS = { wood: '#a9713f', stone: '#9a9a92', berry: '#c2404f', fiber: '#b7a86a', torch: '#f5a623', ember: '#8b7ff0' };
-  const SLOT_LABELS = { wood: 'Wood', stone: 'Stone', berry: 'Berry', fiber: 'Fiber', torch: 'Torch', ember: 'Ember' };
-  let el = {};
-  let callbacks = {};
-
-  function $(id) {
-    return document.getElementById(id);
-  }
-
-  function costText(cost) {
-    const parts = [];
-    if (cost.wood) parts.push(cost.wood + ' wood');
-    if (cost.stone) parts.push(cost.stone + ' stone');
-    if (cost.fiber) parts.push(cost.fiber + ' fiber');
-    return parts.join(' + ');
-  }
-
-  function init(G, cb) {
-    callbacks = cb || {};
-    el = {
-      clock: $('clock'), phase: $('phase-chip'), objective: $('objective'), score: $('score'),
-      hpFill: $('hp-fill'), hpText: $('hp-text'), hungerFill: $('hunger-fill'), hungerText: $('hunger-text'),
-      threat: $('threat-badge'), hotbar: $('hotbar'), buildMenu: $('build-menu'), toasts: $('toasts'),
-      hurt: $('hurt-flash'), title: $('title-overlay'), pause: $('pause-overlay'),
-      over: $('over-overlay'), win: $('win-overlay'),
-      minimapWrap: $('minimap-wrap'),
-      overCause: $('over-cause'), overStats: $('over-stats'), winStats: $('win-stats'),
-      muteBtn: $('mute-btn'), pauseBtn: $('pause-btn'),
-    };
-    buildHotbar(G);
-    buildMenu(G);
-    const startBtn = $('start-btn');
-    if (startBtn) startBtn.addEventListener('click', function () { LT.audio.noteGesture(); LT.audio.ensure(); if (callbacks.onStart) callbacks.onStart(); });
-    const resumeBtn = $('resume-btn');
-    if (resumeBtn) resumeBtn.addEventListener('click', function () { if (callbacks.onResume) callbacks.onResume(); });
-    const restartBtn = $('restart-btn');
-    if (restartBtn) restartBtn.addEventListener('click', function () { if (callbacks.onRestart) callbacks.onRestart(false); });
-    const newIslandBtn = $('new-island-btn');
-    if (newIslandBtn) newIslandBtn.addEventListener('click', function () { if (callbacks.onRestart) callbacks.onRestart(true); });
-    const restartWinBtn = $('restart-btn-win');
-    if (restartWinBtn) restartWinBtn.addEventListener('click', function () { if (callbacks.onRestart) callbacks.onRestart(false); });
-    if (el.muteBtn) el.muteBtn.addEventListener('click', function () { if (callbacks.onMute) callbacks.onMute(); });
-    if (el.pauseBtn) el.pauseBtn.addEventListener('click', function () { if (callbacks.onPause) callbacks.onPause(); });
-    updateMute(LT.audio.isMuted());
-  }
-
-  function buildHotbar(G) {
-    el.hotbar.innerHTML = '';
-    C.SLOTS.forEach(function (key, i) {
-      const slot = document.createElement('div');
-      slot.className = 'slot' + (G.selected === i ? ' selected' : '');
-      slot.dataset.slot = key;
-      slot.innerHTML = '<span class="slot-key">' + (i + 1) + '</span>' +
-        '<span class="slot-icon" style="background:' + SLOT_COLORS[key] + '"></span>' +
-        '<span class="slot-label">' + SLOT_LABELS[key] + '</span>' +
-        '<span class="slot-count">' + (G.inv[key] || 0) + '</span>';
-      slot.addEventListener('click', function () {
-        if (key === 'berry') {
-          if (callbacks.onEat) callbacks.onEat();
-        } else if (key === 'ember') {
-          if (callbacks.onFlare) callbacks.onFlare();
-        } else if (callbacks.onSelectSlot) {
-          callbacks.onSelectSlot(i);
-        }
-      });
-      if (key === 'ember') slot.title = 'Burn an ember as a flare (F) — repels wisps';
-      if (key === 'berry') slot.title = 'Eat a berry (Q) — +30 hunger';
-      el.hotbar.appendChild(slot);
-    });
-  }
-
-  function buildMenu(G) {
-    el.buildMenu.innerHTML = '';
-    const title = document.createElement('div');
-    title.className = 'build-title';
-    title.textContent = 'Build  (B)';
-    el.buildMenu.appendChild(title);
-    Object.keys(C.builds).forEach(function (kind, i) {
-      const def = C.builds[kind];
-      const btn = document.createElement('button');
-      btn.className = 'recipe';
-      btn.dataset.kind = kind;
-      btn.innerHTML = '<span class="recipe-key">' + (i + 1) + '</span>' +
-        '<span class="recipe-name">' + def.name + '</span>' +
-        '<span class="recipe-cost">' + costText(def.cost) + '</span>' +
-        '<span class="recipe-desc">' + def.desc + '</span>';
-      btn.addEventListener('click', function () {
-        if (callbacks.onBuild) callbacks.onBuild(kind);
-      });
-      el.buildMenu.appendChild(btn);
-    });
-    refreshBuildMenu(G);
-  }
-
-  function refreshBuildMenu(G) {
-    if (!el.buildMenu) return;
-    const btns = el.buildMenu.querySelectorAll('.recipe');
-    btns.forEach(function (btn) {
-      const def = C.builds[btn.dataset.kind];
-      const ok = LT.entities.canAfford(G, def.cost);
-      btn.classList.toggle('cant', !ok);
-    });
-  }
-
-  function refreshInventory(G) {
-    if (!el.hotbar) return;
-    const slots = el.hotbar.querySelectorAll('.slot');
-    slots.forEach(function (slot, i) {
-      const key = C.SLOTS[i];
-      const count = slot.querySelector('.slot-count');
-      if (count) count.textContent = G.inv[key] || 0;
-      slot.classList.toggle('selected', G.selected === i);
-      slot.classList.toggle('empty', (G.inv[key] || 0) === 0);
-    });
-    refreshBuildMenu(G);
-  }
-
-  function objectiveFor(G) {
-    const phase = LT.world.phaseAt(G.t);
-    const hasFire = G.world.builds.some(function (b) { return b.kind === 'campfire'; });
-    if (G.day >= 4) return 'The rescue boat comes at dawn.';
-    if (phase === 'night') {
-      return hasFire ? 'Hold the dark. Stay near the fire until dawn.' : 'No fire. The gloam is hunting — run for the stone circle.';
-    }
-    if (phase === 'dusk') {
-      return hasFire ? 'Dusk. The fire is lit — gather berries before dark.' : 'Dusk. Build a campfire before night falls.';
-    }
-    if (!hasFire) return 'Gather wood and stone. Build a campfire before dusk.';
-    return 'Fire built. Gather berries and fiber, then hold the night.';
-  }
-
-  function refreshStats(G) {
-    if (el.clock) el.clock.textContent = LT.world.clockString(G.day, G.t);
-    if (el.phase) {
-      const phase = LT.world.phaseAt(G.t);
-      el.phase.textContent = phase.toUpperCase();
-      el.phase.className = 'phase-chip phase-' + phase;
-    }
-    if (el.objective) el.objective.textContent = objectiveFor(G);
-    if (el.score) el.score.textContent = 'Score ' + G.score;
-    const hpPct = Math.max(0, Math.round((G.player.hp / C.player.maxHp) * 100));
-    const huPct = Math.max(0, Math.round((G.player.hunger / C.player.maxHunger) * 100));
-    if (el.hpFill) el.hpFill.style.width = hpPct + '%';
-    if (el.hpText) el.hpText.textContent = Math.ceil(G.player.hp) + ' HP';
-    if (el.hungerFill) el.hungerFill.style.width = huPct + '%';
-    if (el.hungerText) el.hungerText.textContent = Math.floor(G.player.hunger) + ' Hunger';
-    if (el.threat) {
-      let nearest = Infinity;
-      let count = 0;
-      for (let i = 0; i < G.wisps.length; i++) {
-        const d = Math.sqrt(LT.dist2(G.player.x, G.player.y, G.wisps[i].x, G.wisps[i].y));
-        if (d < nearest) nearest = d;
-        if (d < 280) count++;
-      }
-      if (count > 0) {
-        el.threat.style.display = 'block';
-        el.threat.textContent = count > 1 ? 'WISPS NEAR ×' + count : 'WISP NEAR';
-      } else {
-        el.threat.style.display = 'none';
-      }
-    }
-  }
-
-  function toast(msg) {
-    if (!el.toasts) return;
-    while (el.toasts.children.length >= 3) el.toasts.removeChild(el.toasts.firstChild);
-    const div = document.createElement('div');
-    div.className = 'toast';
-    div.textContent = msg;
-    el.toasts.appendChild(div);
-    setTimeout(function () {
-      if (div.parentNode) div.parentNode.removeChild(div);
-    }, 3600);
-  }
-
-  function flashHurt() {
-    if (!el.hurt) return;
-    el.hurt.classList.add('on');
-    setTimeout(function () { el.hurt.classList.remove('on'); }, 200);
-  }
-
-  function setBuildMenu(G, open) {
-    G.buildMenuOpen = open;
-    if (el.buildMenu) el.buildMenu.classList.toggle('open', open);
-    if (el.minimapWrap) el.minimapWrap.classList.toggle('hidden', open);
-    if (open) refreshBuildMenu(G);
-  }
-
-  function hideOverlays() {
-    ['title', 'pause', 'over', 'win'].forEach(function (k) {
-      if (el[k]) el[k].classList.add('hidden');
-    });
-  }
-
-  function showTitle() {
-    hideOverlays();
-    if (el.title) el.title.classList.remove('hidden');
-  }
-
-  function showPause() {
-    hideOverlays();
-    if (el.pause) el.pause.classList.remove('hidden');
-  }
-
-  function statsLine(G) {
-    return 'Nights survived: ' + Math.max(0, G.day - 1) + ' of 3   ·   Score: ' + G.score +
-      '   ·   Gathered: ' + G.gathered + '   ·   Built: ' + G.builtCount + '   ·   Wisps banished: ' + G.kills;
-  }
-
-  function showGameOver(G) {
-    hideOverlays();
-    if (el.overCause) el.overCause.textContent = G.overCause;
-    if (el.overStats) el.overStats.textContent = statsLine(G);
-    if (el.over) el.over.classList.remove('hidden');
-  }
-
-  function showWin(G) {
-    hideOverlays();
-    if (el.winStats) el.winStats.textContent = statsLine(G) + '   ·   The boat is here.';
-    if (el.win) el.win.classList.remove('hidden');
-  }
-
-  function updateMute(muted) {
-    if (el.muteBtn) el.muteBtn.textContent = muted ? 'Sound: Off' : 'Sound: On';
-  }
-
-  return {
-    init: init,
-    toast: toast,
-    flashHurt: flashHurt,
-    refreshInventory: refreshInventory,
-    refreshStats: refreshStats,
-    refreshBuildMenu: refreshBuildMenu,
-    setBuildMenu: setBuildMenu,
-    hideOverlays: hideOverlays,
-    showTitle: showTitle,
-    showPause: showPause,
-    showGameOver: showGameOver,
-    showWin: showWin,
-    updateMute: updateMute,
+export function createUI(callbacks) {
+  const $ = (id) => document.getElementById(id);
+  const ui = {
+    dayLabel: $('day-label'),
+    clockLabel: $('clock-label'),
+    objectiveLabel: $('objective-label'),
+    scoreLabel: $('score-label'),
+    hpFill: $('hp-fill'),
+    hpText: $('hp-text'),
+    hungerFill: $('hunger-fill'),
+    hungerText: $('hunger-text'),
+    hotbar: $('hotbar'),
+    wispBadge: $('wisp-badge'),
+    toast: $('toast'),
+    buildMenu: $('build-menu'),
+    buildList: $('build-list'),
+    menuScreen: $('menu-screen'),
+    pauseScreen: $('pause-screen'),
+    endScreen: $('end-screen'),
+    endTitle: $('end-title'),
+    endStats: $('end-stats'),
+    muteButton: $('mute-button'),
+    lastHp: -1,
+    lastHunger: -1,
+    lastScore: -1,
   };
-})();
+
+  // Hotbar slots, one button each so they are keyboard-focusable and clickable.
+  SLOT_DEFS.forEach((def, index) => {
+    const slot = document.createElement('button');
+    slot.className = 'slot';
+    slot.type = 'button';
+    slot.setAttribute('aria-label', `${def.label} slot ${index + 1}`);
+    slot.innerHTML = `<span class="slot-key">${index + 1}</span><span class="slot-name">${def.label}</span><span class="slot-count">0</span>`;
+    slot.addEventListener('click', () => callbacks.onSlotClick(index));
+    ui.hotbar.appendChild(slot);
+  });
+  ui.slots = Array.from(ui.hotbar.children);
+
+  ui.setHotbar = function setHotbar(inv, selected) {
+    SLOT_DEFS.forEach((def, i) => {
+      const slot = ui.slots[i];
+      slot.querySelector('.slot-count').textContent = String(inv[def.key] || 0);
+      slot.classList.toggle('selected', i === selected);
+      slot.classList.toggle('empty', (inv[def.key] || 0) === 0);
+    });
+  };
+
+  ui.setBars = function setBars(hp, hunger) {
+    const hpRound = Math.round(hp);
+    const hungerRound = Math.round(hunger);
+    if (hpRound !== ui.lastHp) {
+      ui.hpFill.style.width = `${Math.max(0, hpRound)}%`;
+      ui.hpText.textContent = `${hpRound} HP`;
+      ui.hpFill.classList.toggle('low', hpRound <= 30);
+      ui.lastHp = hpRound;
+    }
+    if (hungerRound !== ui.lastHunger) {
+      ui.hungerFill.style.width = `${Math.max(0, hungerRound)}%`;
+      ui.hungerText.textContent = `${hungerRound} Hunger`;
+      ui.hungerFill.classList.toggle('low', hungerRound <= 25);
+      ui.lastHunger = hungerRound;
+    }
+  };
+
+  ui.setClock = function setClock(day, clockText, isNight, objective) {
+    ui.dayLabel.textContent = `Day ${day}`;
+    ui.clockLabel.textContent = clockText;
+    ui.clockLabel.classList.toggle('night', isNight);
+    ui.objectiveLabel.textContent = objective;
+  };
+
+  ui.setScore = function setScore(score) {
+    if (score !== ui.lastScore) {
+      ui.scoreLabel.textContent = `Score ${score}`;
+      ui.lastScore = score;
+    }
+  };
+
+  ui.setWispWarning = function setWispWarning(near) {
+    ui.wispBadge.hidden = !near;
+  };
+
+  let toastTimer = null;
+  ui.showToast = function showToast(text) {
+    ui.toast.textContent = text;
+    ui.toast.hidden = false;
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { ui.toast.hidden = true; }, 2600);
+  };
+
+  ui.renderBuildMenu = function renderBuildMenu(inv) {
+    ui.buildList.innerHTML = '';
+    RECIPES.forEach((recipe, index) => {
+      const canAfford = Object.entries(recipe.cost).every(([item, amount]) => (inv[item] || 0) >= amount);
+      const item = document.createElement('button');
+      item.type = 'button';
+      item.className = 'build-item';
+      item.disabled = !canAfford;
+      const costText = Object.entries(recipe.cost).map(([k, v]) => `${v} ${k}`).join(' + ');
+      item.innerHTML = `<span class="build-key">${index + 1}</span><span class="build-name">${recipe.name}</span><span class="build-cost">${costText}</span><span class="build-blurb">${recipe.blurb}</span>`;
+      item.addEventListener('click', () => callbacks.onBuildChoice(index));
+      ui.buildList.appendChild(item);
+    });
+  };
+
+  ui.showBuildMenu = function showBuildMenu(show) {
+    ui.buildMenu.hidden = !show;
+  };
+
+  ui.showScreen = function showScreen(name) {
+    ui.menuScreen.hidden = name !== 'menu';
+    ui.pauseScreen.hidden = name !== 'pause';
+    ui.endScreen.hidden = name !== 'end';
+  };
+
+  ui.showEnd = function showEnd(won, stats) {
+    ui.endTitle.textContent = won ? 'Rescue at dawn' : 'The tide took the light';
+    ui.endStats.innerHTML = stats.map(([label, value]) => `<div class="stat-row"><span>${label}</span><strong>${value}</strong></div>`).join('');
+    ui.showScreen('end');
+  };
+
+  ui.setMuted = function setMuted(muted) {
+    ui.muteButton.textContent = muted ? 'Sound: off (M)' : 'Sound: on (M)';
+    ui.muteButton.setAttribute('aria-pressed', String(muted));
+  };
+
+  $('start-button').addEventListener('click', () => callbacks.onStart());
+  $('howto-button').addEventListener('click', () => callbacks.onHowTo());
+  $('resume-button').addEventListener('click', () => callbacks.onResume());
+  $('restart-button').addEventListener('click', () => callbacks.onRestart());
+  $('menu-button').addEventListener('click', () => callbacks.onMenu());
+  $('end-restart-button').addEventListener('click', () => callbacks.onRestart());
+  $('end-menu-button').addEventListener('click', () => callbacks.onMenu());
+  ui.muteButton.addEventListener('click', () => callbacks.onMute());
+  $('close-build-button').addEventListener('click', () => callbacks.onCloseBuild());
+
+  return ui;
+}

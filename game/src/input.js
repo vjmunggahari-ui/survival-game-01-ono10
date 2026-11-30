@@ -1,88 +1,99 @@
-var LT = window.LT || (window.LT = {});
-
-LT.input = (function () {
-  const keys = {};
-  const pressed = {};
-  const mouse = { x: 0, y: 0, down: false, clicked: false, clickX: 0, clickY: 0 };
-  const GAME_KEYS = ['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '];
-
-  function keyName(e) {
-    return e.key.toLowerCase();
-  }
-
-  function onKeyDown(e) {
-    const k = keyName(e);
-    if (GAME_KEYS.indexOf(k) >= 0) e.preventDefault();
-    if (!keys[k]) pressed[k] = true;
-    keys[k] = true;
-    if (k === ' ' || k === 'enter') { LT.audio.noteGesture(); LT.audio.ensure(); }
-  }
-
-  function onKeyUp(e) {
-    keys[keyName(e)] = false;
-  }
-
-  function attach(canvas) {
-    window.addEventListener('keydown', onKeyDown);
-    window.addEventListener('keyup', onKeyUp);
-    window.addEventListener('blur', function () {
-      for (const k in keys) keys[k] = false;
-      mouse.down = false;
-    });
-    canvas.addEventListener('pointerdown', function (e) {
-      const r = canvas.getBoundingClientRect();
-      mouse.x = e.clientX - r.left;
-      mouse.y = e.clientY - r.top;
-      mouse.down = true;
-      mouse.clicked = true;
-      mouse.clickX = mouse.x;
-      mouse.clickY = mouse.y;
-      LT.audio.noteGesture();
-      LT.audio.ensure();
-    });
-    canvas.addEventListener('pointermove', function (e) {
-      const r = canvas.getBoundingClientRect();
-      mouse.x = e.clientX - r.left;
-      mouse.y = e.clientY - r.top;
-    });
-    window.addEventListener('pointerup', function () { mouse.down = false; });
-    canvas.addEventListener('contextmenu', function (e) { e.preventDefault(); });
-  }
-
-  function axis() {
-    let x = 0;
-    let y = 0;
-    if (keys['a'] || keys['arrowleft']) x -= 1;
-    if (keys['d'] || keys['arrowright']) x += 1;
-    if (keys['w'] || keys['arrowup']) y -= 1;
-    if (keys['s'] || keys['arrowdown']) y += 1;
-    if (x !== 0 && y !== 0) {
-      x *= Math.SQRT1_2;
-      y *= Math.SQRT1_2;
-    }
-    return { x: x, y: y };
-  }
-
-  function wasPressed(k) {
-    return !!pressed[k];
-  }
-
-  function isDown(k) {
-    return !!keys[k];
-  }
-
-  function endFrame() {
-    for (const k in pressed) delete pressed[k];
-    mouse.clicked = false;
-  }
-
-  return {
-    attach: attach,
-    keys: keys,
-    mouse: mouse,
-    axis: axis,
-    wasPressed: wasPressed,
-    isDown: isDown,
-    endFrame: endFrame,
+// Input is state, not events: handlers write into this object, the update step reads it.
+export function createInput(canvas) {
+  const input = {
+    up: false,
+    down: false,
+    left: false,
+    right: false,
+    run: false,
+    gatherPressed: false,
+    swingPressed: false,
+    buildPressed: false,
+    eatPressed: false,
+    flarePressed: false,
+    pausePressed: false,
+    mutePressed: false,
+    slotPressed: -1,
+    buildChoicePressed: -1,
+    mouseX: 0,
+    mouseY: 0,
+    mouseDown: false,
+    anyKeyPressed: false,
   };
-})();
+
+  const keyMap = {
+    KeyW: 'up', ArrowUp: 'up',
+    KeyS: 'down', ArrowDown: 'down',
+    KeyA: 'left', ArrowLeft: 'left',
+    KeyD: 'right', ArrowRight: 'right',
+    ShiftLeft: 'run', ShiftRight: 'run',
+  };
+
+  function onKeyDown(event) {
+    const held = keyMap[event.code];
+    if (held) {
+      input[held] = true;
+      event.preventDefault();
+      return;
+    }
+    if (event.repeat) return;
+    input.anyKeyPressed = true;
+    switch (event.code) {
+      case 'KeyE': input.gatherPressed = true; break;
+      case 'Space': input.swingPressed = true; event.preventDefault(); break;
+      case 'KeyB': input.buildPressed = true; break;
+      case 'KeyQ': input.eatPressed = true; break;
+      case 'KeyF': input.flarePressed = true; break;
+      case 'KeyP': case 'Escape': input.pausePressed = true; break;
+      case 'KeyM': input.mutePressed = true; break;
+      case 'Digit1': case 'Digit2': case 'Digit3':
+      case 'Digit4': case 'Digit5': case 'Digit6':
+        input.slotPressed = Number(event.code.slice(-1)) - 1;
+        break;
+      default: break;
+    }
+  }
+
+  function onKeyUp(event) {
+    const held = keyMap[event.code];
+    if (held) input[held] = false;
+  }
+
+  function onMouseMove(event) {
+    const rect = canvas.getBoundingClientRect();
+    input.mouseX = event.clientX - rect.left;
+    input.mouseY = event.clientY - rect.top;
+  }
+
+  function onMouseDown(event) {
+    onMouseMove(event);
+    input.mouseDown = true;
+    input.swingPressed = true;
+  }
+
+  function onMouseUp() {
+    input.mouseDown = false;
+  }
+
+  window.addEventListener('keydown', onKeyDown);
+  window.addEventListener('keyup', onKeyUp);
+  canvas.addEventListener('mousemove', onMouseMove);
+  canvas.addEventListener('mousedown', onMouseDown);
+  window.addEventListener('mouseup', onMouseUp);
+
+  // Edge-triggered flags are consumed once per simulation step.
+  input.consumeFrame = function consumeFrame() {
+    input.gatherPressed = false;
+    input.swingPressed = false;
+    input.buildPressed = false;
+    input.eatPressed = false;
+    input.flarePressed = false;
+    input.pausePressed = false;
+    input.mutePressed = false;
+    input.slotPressed = -1;
+    input.buildChoicePressed = -1;
+    input.anyKeyPressed = false;
+  };
+
+  return input;
+}

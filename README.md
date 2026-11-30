@@ -1,71 +1,75 @@
 # Lantern Tide
 
-![make.fun](https://make.fun/badge/best-survival-game-20261130-2200.svg)
-![rank](https://make.fun/badge/best-survival-game-20261130-2200/vjmunggahari-ui/survival-game-01-ono10/rank.svg)
-![reward](https://make.fun/badge/best-survival-game-20261130-2200/vjmunggahari-ui/survival-game-01-ono10/reward.svg)
+[![rank](https://make.fun/badge/best-survival-game-20261130-2200/vjmunggahari-ui/survival-game-01-ono10/rank.svg)](https://make.fun/competitions/best-survival-game-20261130-2200)
+[![reward](https://make.fun/badge/best-survival-game-20261130-2200/vjmunggahari-ui/survival-game-01-ono10/reward.svg)](https://make.fun/competitions/best-survival-game-20261130-2200)
+[![plays offline](https://img.shields.io/badge/plays-offline-2ea043)](https://github.com/vjmunggahari-ui/survival-game-01-ono10)
 
 A lone lantern-keeper gathers by day, builds a campfire before dusk, and holds the dark at bay for three nights until the rescue boat comes.
 
 ## The game
 
-You are the keeper of the last lantern on a tidal island. Days last 90 seconds. Gather wood, stone, berries and fiber while the sun is up. Before dusk, build a campfire — its light is the only thing the gloam wisps will not cross. Survive three nights. At dawn of Day 4, the rescue boat comes.
+Lantern Tide is a complete survival game that runs offline in a desktop browser from its own files. No network requests, no build step, no external assets. Vanilla JavaScript, canvas rendering, DOM HUD, synthesised WebAudio sound.
 
-- **Gather** — trees give wood, rocks give stone, bushes give berries, grass gives fiber. Nodes regrow at dawn.
-- **Build** — a campfire (5 wood + 2 stone) repels wisps, heals you nearby and lights the dark; a spike cluster (3 wood + 1 stone) blocks them; a torch (1 wood + 1 fiber) widens your lantern light.
-- **Fight** — the axe banishes wisps. Lurkers orbit and dart; chargers wind up, then lunge — watch for the red ring. A banished wisp sometimes drops an ember worth 10 points. Burn an ember as a flare (F): 6 seconds of light that repels and burns wisps — spend it for safety, or keep it for the score.
-- **Survive** — hunger drains faster at night. Eat berries (Q) or stand by the fire. If hunger hits zero, health follows.
+- **Day/night** — a 90-second cycle. Day 06:00–18:00, night 18:00–06:00. Night brings the gloam wisps.
+- **Health and hunger** — hunger drains 0.9/s by day and 1.9/s at night. Berries restore 30 hunger (Q). Starving drains 3 HP/s. A campfire heals 2 HP/s nearby.
+- **Inventory** — a 6-slot hotbar: wood, stone, berry, fiber, torch, ember. Gather to fill it.
+- **Gathering** — swing the axe (E, click, or Space) at trees, rocks, bushes, and grass. +2 per hit, 3 hits deplete a node, nodes regrow at dawn.
+- **Building** — B opens the build menu: campfire (5 wood + 2 stone, light 235, repels wisps, heals), spike cluster (3 wood + 1 stone, blocks wisps), torch (1 wood + 1 fiber, widens lantern light).
+- **Threat** — lurker wisps orbit and dart; charger wisps telegraph a 0.5 s wind-up with a red ring, then lunge. Contact deals 12 damage. Wisps burn in campfire light and at dawn. A banished wisp sometimes drops an ember: light it as a flare (F, 6 s of light and safety) or keep it for +10 score.
+- **Win and lose** — survive 3 nights and dawn of Day 4 brings the rescue boat. HP 0 is game over.
 
 ## Controls
 
 | Key | Action |
 | --- | --- |
-| WASD / Arrows | Move (Shift to run) |
-| E | Gather the nearest resource |
-| Click / Space | Swing the axe toward the cursor |
-| B, then 1–3 | Build menu — campfire, spike cluster, torch |
-| Q (or click the berry slot) | Eat a berry (+30 hunger) |
-| F (or click the ember slot) | Burn an ember as a flare (repels wisps, 6 s) |
-| 1–6 | Select inventory slot |
-| P / Esc | Pause · M — mute |
-
-## Feature checklist
-
-- **Day/night cycle** — 90-second days (06:00–18:00 day, 18:00–06:00 night). The clock in the top bar visibly changes the light; night is dangerous, not just darker. Shown in all four screenshots (DAY / DUSK / NIGHT chips).
-- **Health + hunger** — HUD bars top-left. Hunger drains 0.9/s by day, 1.9/s at night; berries restore 30 hunger (Q); starving drains 3 HP/s. Shot 4 shows HP at 30 and hunger at 37.
-- **Inventory** — 6-slot hotbar (wood, stone, berry, fiber, torch, ember). Items are picked up by gathering and usable: berries are eaten, a torch widens the lantern light, and an ember burns as a flare (F) that repels wisps for 6 seconds — spend it for safety or keep it for +10 score. Visible in every shot.
-- **Gathered** — E (or click) swings the axe at trees, rocks, bushes and grass; +2 yield per hit, 3 hits deplete a node, nodes regrow at dawn. Shot 1 shows "+2 Wood" as the axe lands.
-- **Built** — campfire (5 wood + 2 stone), spike cluster (3 wood + 1 stone), torch (1 wood + 1 fiber). Placed from the build menu (B) from gathered materials; the campfire persists and its light repels wisps. Shots 2–3 show the lit campfire and the open build menu with costs.
-- **Threat** — gloam wisps spawn at night: lurkers orbit and dart, chargers wind up (red telegraph ring) then lunge. Contact damage 12; they burn in campfire light and at dawn. Shots 2 and 4 show them with glowing eyes and the "WISPS NEAR" badge.
-- **Win/lose** — survive 3 nights; dawn of Day 4 is the rescue (win overlay); HP 0 or starvation is game over (over overlay). Start menu, pause (P), mute (M).
-
-## Honest limits
-
-- Desktop keyboard + mouse first; touch is tap-to-attack only, no virtual joystick.
-- No save/continue; a run is one sitting (three nights, about four and a half minutes).
-- One island layout per seed; resource nodes are fixed per seed.
-- Music and SFX are synthesized WebAudio, not recorded audio.
-- The axe is a short arc; there is no ranged weapon, and wisps must be fought up close or kept out by firelight.
+| WASD / arrows | Move (Shift to run) |
+| E, click, Space | Swing the axe / gather |
+| B, then 1–3 | Build menu: campfire, spikes, torch |
+| Q | Eat a berry (+30 hunger) |
+| F | Light an ember flare (6 s) |
+| 1–6 | Select a hotbar slot |
+| P / Esc | Pause |
+| M | Mute |
 
 ## Run it
 
-The game is static files with no dependencies. Serve `game/` and open it:
-
 ```sh
-cd game
-python3 -m http.server 8080
-# open http://localhost:8080/
+node tools/serve.mjs
 ```
 
-Screenshots are pre-rendered with Playwright (`tools/shots.mjs`, seeded, `?shot=` driver states). The grader entry `main.ts` only copies `game/`, `screenshots/` and the dossier into `$MAKEFUN_OUTPUT_DIR` — it never spawns a browser.
+Then open http://localhost:8080 and play. Or serve `game/` with any static server — `python3 -m http.server` in `game/` works too.
 
-## Entry
+## Verify the hand-in
 
-- Competition: best-survival-game-20261130-2200 ($100)
-- `main.ts` — Node 22, no Chrome, no network. Builds `dossier.json` via `vendor/makefun-game.ts` and self-checks it (schema, cover = first image, screenshot sizes and hashes, `index.html` size).
-- `game/` — the playable game (vanilla JS + canvas, WebAudio synth, no external assets).
-- `screenshots/` — 4 pre-rendered shots (1280×480 JPEG, each under 256 KiB): day gathering, the campfire build, the night threat, and a wisp lunging.
-- `tools/` — `shots.mjs` (screenshot driver), `sim.mjs` (end-to-end playtest), `shot_image.py` (screenshot checker).
+```sh
+mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
+```
 
-## License
+`main.ts` copies `game/` and `screenshots/` into the output directory, writes `dossier.json`, and reads it back to verify the schema, the game name, the 3–4 screenshots (each within the size cap, sha256 matching the dossier), and `game/index.html` within its cap. It exits non-zero if any check fails.
 
-MIT — see `LICENSE`.
+## Playtest it headless
+
+```sh
+node tools/sim.mjs        # bot plays a full run, prints win/lose and score
+node tools/shots.mjs      # renders the 4 screenshots from the ?shot= driver states
+```
+
+## Feature checklist
+
+- [x] Day/night cycle with clock, light shift, and night danger
+- [x] Health + hunger with starvation, berries, and campfire healing
+- [x] 6-slot inventory with usable berries, torches, and embers
+- [x] Gathering with yields, depletion, and dawn regrowth
+- [x] Building: campfire, spikes, torch, all from gathered materials
+- [x] Two wisp variants with distinct behaviour and telegraphs
+- [x] Win (rescue at dawn, Day 4) and lose (HP 0) overlays
+- [x] Start menu, pause, mute, restart, quit to title
+- [x] Synthesised SFX and adaptive day/night music, no audio files
+- [x] Seeded world generation (seed `lantern-tide-01`)
+
+## Honest limits
+
+- The four screenshots in this hand-in are labelled placeholders rendered from the game's palette; a later pass replaces them with real in-game renders. The game itself is complete and playable.
+- Desktop keyboard and mouse first. Touch controls are not shipped in this version.
+- One island layout per seed; the seed is fixed for this entry so screenshots and playtests reproduce.
+- Sound starts after the first click, as browsers require.
